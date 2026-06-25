@@ -1,0 +1,97 @@
+# Cilium values — Talos + kube-proxy replacement, native routing + netkit (Path A)
+# IPAM: kubernetes mode → pod CIDR comes from Talos cluster.network.podSubnets (10.244.0.0/16)
+
+# === Talos-required (do not change) ===
+
+cgroup:
+  autoMount:
+    # Talos owns cgroupv2 mount. Cilium must NOT mount it. Required on Talos.
+    enabled: false
+  # Where Talos exposes the cgroup fs for Cilium to read.
+  hostRoot: /sys/fs/cgroup
+
+securityContext:
+  capabilities:
+    # Talos has a hardened/read-only root fs. Cilium agent needs caps listed
+    # explicitly (it can't rely on a privileged default). Required on Talos.
+    ciliumAgent:
+    - CHOWN
+    - KILL
+    - NET_ADMIN
+    - NET_RAW
+    - IPC_LOCK
+    - SYS_ADMIN
+    - SYS_RESOURCE
+    - DAC_OVERRIDE
+    - FOWNER
+    - SETGID
+    - SETUID
+    # Init container that wipes Cilium BPF/state on restart. Needs a subset.
+    cleanCiliumState:
+    - NET_ADMIN
+    - SYS_ADMIN
+    - SYS_RESOURCE
+
+# Talos KubePrism: local API load-balancer on every node at localhost:7445.
+# Cilium talks to the API through it instead of an external VIP. Avoids a
+# chicken-and-egg dep (CNI needs API, API VIP may need CNI).
+k8sServiceHost: localhost
+k8sServicePort: 7445
+
+# Replace kube-proxy entirely with eBPF. Talos has proxy.disabled: true.
+# eBPF service load-balancing, no iptables service chains. Perf win.
+kubeProxyReplacement: true
+
+# === Datapath / performance ===
+
+# Route pod packets natively via kernel/fabric — no VXLAN/Geneve tunnel.
+# No encap header, full 1500 MTU, faster cross-node pod traffic.
+routingMode: native
+
+# Marks this range as "in-cluster": don't masquerade, route natively.
+# MUST equal the actual pod CIDR (Talos podSubnets). Wrong value = broken
+# routing / wrongly masqueraded traffic.
+ipv4NativeRoutingCIDR: 10.244.0.0/16
+
+# Auto-install kernel routes "other node's podCIDR -> via that node's IP".
+# Enables native routing with no BGP/manual routes.
+# REQUIRES all nodes on the same L2 subnet. Drop if nodes are routed-only.
+autoDirectNodeRoutes: true
+
+bpf:
+  # Do SNAT (pod -> external egress) in eBPF instead of iptables.
+  # Less CPU, scales better under many connections.
+  masquerade: true
+  # Pod network device = netkit (kernel >= 6.8) instead of veth pair.
+  # eBPF runs in-driver, near host-network throughput/latency. Biggest win.
+  datapathMode: netkit
+
+cni:
+  # Don't delete other CNI configs in /etc/cni/net.d. Lets a second CNI
+  # (multus, etc.) coexist. Compat only, no perf effect.
+  exclusive: false
+
+socketLB:
+  # Apply socket-level LB only in the host netns; pod-netns connections take
+  # the normal path. Compat for sidecars/KubeVirt/custom-netns workloads.
+  hostNamespaceOnly: true
+
+operator:
+  # Single operator pod. Off the packet path (IPAM/CRD housekeeping only).
+  # Bump to 2 for control-plane HA on a multi-node prod cluster.
+  replicas: 1
+
+ipam:
+  # Per-node pod CIDR allocated by Kubernetes (from Talos podSubnets),
+  # not Cilium's cluster-pool. Talos-native allocation.
+  mode: kubernetes
+
+# === Optional features ===
+
+gatewayAPI:
+  # Gateway API support (needs the Gateway API CRDs installed).
+  enabled: true
+  # Allow ALPN negotiation on Gateway listeners.
+  enableAlpn: true
+  # Expose appProtocol on backend services to the proxy.
+  enableAppProtocol: true

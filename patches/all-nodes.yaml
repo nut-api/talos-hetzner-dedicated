@@ -1,0 +1,30 @@
+---
+apiVersion: v1alpha1
+kind: ResolverConfig
+nameservers:
+  - address: 8.8.8.8
+  - address: 8.8.4.4
+---
+cluster:
+  network:
+    cni:
+      name: none
+  proxy:
+    disabled: true
+  apiServer:
+    # ponytail: CP public IPs hardcoded so the deploy host (off the 10.0.0.0/24
+    # VLAN) can reach kube-api via public IP with valid TLS. Add a line per new CP.
+    certSANs:
+      - 10.1.20.51
+      - 10.1.20.52
+      - 10.1.20.53
+
+machine:
+  features:
+    hostDNS:
+      enabled: true
+      forwardKubeDNSToHost: false
+  kubelet:
+    nodeIP:
+      validSubnets:
+        - 10.0.0.0/24
