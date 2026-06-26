@@ -22,6 +22,10 @@ cluster:
 machine:
   features:
     hostDNS:
+      # hostDNS required for node/kubelet DNS resolution via 127.0.0.53.
+      # forwardKubeDNSToHost: false — known incompatibility: when true,
+      # CoreDNS breaks with Cilium bpf.masquerade=true.
+      # Ref: https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium#known-issues
       enabled: true
       forwardKubeDNSToHost: false
   kubelet:
