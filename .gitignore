@@ -5,3 +5,4 @@ talosconfig
 kubeconfig
 secrets.yaml
 age.key
+generated/

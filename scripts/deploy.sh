@@ -118,20 +118,42 @@ gen_configs() {
   talosctl config endpoint "${CP_IPS[@]}" --talosconfig "$TALOSCONFIG"
 }
 
+# ── Patch + Validate ──────────────────────────────────────────────────────────
+patch_all_nodes() {
+  rm -rf generated && mkdir -p generated
+  echo "==> Generating patched configs..."
+  for node in "${NODES[@]}"; do
+    local role name base
+    role=$(node_role "$node"); name=$(node_name "$node")
+    [[ "$role" == "controlplane" ]] && base="./controlplane.yaml" || base="./worker.yaml"
+    talosctl machineconfig patch "$base" \
+      --patch @./patches/all-nodes.yaml \
+      --patch @"$(node_patch "$node")" \
+      --output "./generated/${name}.yaml"
+    echo "    generated/${name}.yaml"
+  done
+}
+
+validate_configs() {
+  echo "==> Validating generated configs..."
+  for node in "${NODES[@]}"; do
+    local name="$(node_name "$node")"
+    talosctl validate --config "./generated/${name}.yaml" --mode metal
+    echo "    ok  $name"
+  done
+}
+
 # ── Apply ─────────────────────────────────────────────────────────────────────
 apply_node() {
   local node=$1 mode=$2
-  local role name ip base auth=()
-  role=$(node_role "$node"); name=$(node_name "$node"); ip=$(node_ip "$node")
-  [[ "$role" == "controlplane" ]] && base="./controlplane.yaml" || base="./worker.yaml"
+  local name ip auth=()
+  name=$(node_name "$node"); ip=$(node_ip "$node")
   [[ "$mode" == "init" ]] && auth=("--insecure") || auth=("--talosconfig" "$TALOSCONFIG")
 
   echo "    $name ($ip)"
   talosctl apply-config "${auth[@]}" \
     --nodes "$ip" \
-    --file "$base" \
-    --config-patch @./patches/all-nodes.yaml \
-    --config-patch @"$(node_patch "$node")"
+    --file "./generated/${name}.yaml"
 }
 
 # ── Wait ──────────────────────────────────────────────────────────────────────
@@ -193,6 +215,8 @@ do_init() {
 
   echo "==> Generating base configs..."
   gen_configs
+  patch_all_nodes
+  validate_configs
 
   validate_all "init"
 
@@ -258,6 +282,8 @@ do_apply() {
 
   echo "==> Regenerating base configs from secrets..."
   gen_configs
+  patch_all_nodes
+  validate_configs
 
   validate_all "apply"
 
