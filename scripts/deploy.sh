@@ -287,8 +287,20 @@ do_apply() {
 
   validate_all "apply"
 
-  echo "==> Applying config to all nodes..."
+  echo "==> Applying config to control plane nodes (one at a time)..."
   for node in "${NODES[@]}"; do
+    [[ "$(node_role "$node")" != "controlplane" ]] && continue
+    local ip
+    ip=$(node_ip "$node")
+    apply_node "$node" "apply"
+    echo "    sleeping 15s then checking node health..."
+    sleep 15
+    talosctl health --nodes "$ip" --talosconfig "$TALOSCONFIG" --wait-timeout 10m
+  done
+
+  echo "==> Applying config to worker nodes..."
+  for node in "${NODES[@]}"; do
+    [[ "$(node_role "$node")" != "worker" ]] && continue
     apply_node "$node" "apply"
   done
 

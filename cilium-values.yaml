@@ -89,9 +89,4 @@ ipam:
 # === Optional features ===
 
 gatewayAPI:
-  # Gateway API support (needs the Gateway API CRDs installed).
-  enabled: true
-  # Allow ALPN negotiation on Gateway listeners.
-  enableAlpn: true
-  # Expose appProtocol on backend services to the proxy.
-  enableAppProtocol: true
+  enabled: false
